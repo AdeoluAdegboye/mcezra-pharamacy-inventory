@@ -1,0 +1,231 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  PHARMACIST
+  CASHIER
+}
+
+enum MalariaResult {
+  POSITIVE
+  NEGATIVE
+  INDETERMINATE
+}
+
+enum WidalTitre {
+  NEGATIVE
+  T_1_20
+  T_1_40
+  T_1_80
+  T_1_160
+  T_1_320
+  T_1_640
+  GREATER_THAN_1_640
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  UNDISCLOSED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      Role     @default(CASHIER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  sessions      Session[]
+  accounts      Account[]
+  emailVerified Boolean   @default(false)
+  image         String?
+  updatedAt     DateTime  @updatedAt
+
+  customersCreated   Customer[]
+  purchasesSold      Purchase[]     @relation("PurchaseSoldBy")
+  healthRecordsAdded HealthRecord[] @relation("HealthRecordRecordedBy")
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId             String
+  providerId            String
+  password              String?
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model Customer {
+  id             String    @id @default(cuid())
+  customerNumber Int       @unique @default(autoincrement())
+  fullName       String
+  mobileNumber   String
+  dob            DateTime?
+  gender         Gender    @default(UNDISCLOSED)
+  createdById    String
+  createdBy      User      @relation(fields: [createdById], references: [id])
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  purchases     Purchase[]
+  healthRecords HealthRecord[]
+
+  @@index([mobileNumber])
+  @@index([fullName])
+}
+
+model Medicine {
+  id            String   @id @default(cuid())
+  name          String
+  genericName   String?
+  strength      String?
+  form          String?
+  unitPrice     Decimal  @db.Decimal(10, 2)
+  stockQuantity Int      @default(0)
+  reorderLevel  Int      @default(0)
+  sku           String?  @unique
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  purchaseItems PurchaseItem[]
+
+  @@index([name])
+}
+
+model Purchase {
+  id           String   @id @default(cuid())
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id])
+  soldById     String
+  soldBy       User     @relation("PurchaseSoldBy", fields: [soldById], references: [id])
+  purchaseDate DateTime @default(now())
+  totalValue   Decimal  @db.Decimal(10, 2)
+  createdAt    DateTime @default(now())
+
+  items PurchaseItem[]
+
+  @@index([customerId, purchaseDate])
+}
+
+model PurchaseItem {
+  id                   String   @id @default(cuid())
+  purchaseId           String
+  purchase             Purchase @relation(fields: [purchaseId], references: [id])
+  medicineId            String
+  medicine              Medicine @relation(fields: [medicineId], references: [id])
+  medicineNameSnapshot  String
+  quantity              Int
+  unitPriceSnapshot     Decimal  @db.Decimal(10, 2)
+  totalPrice            Decimal  @db.Decimal(10, 2)
+  createdAt             DateTime @default(now())
+}
+
+model HealthRecord {
+  id           String   @id @default(cuid())
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id])
+  recordedById String
+  recordedBy   User     @relation("HealthRecordRecordedBy", fields: [recordedById], references: [id])
+  recordedAt   DateTime @default(now())
+
+  systolicBP  Int?
+  diastolicBP Int?
+  bpAlert     Boolean  @default(false)
+  fbs         Decimal? @db.Decimal(6, 2)
+  rbs         Decimal? @db.Decimal(6, 2)
+  notesEnc    String?
+
+  createdAt DateTime @default(now())
+
+  cbcResult   CBCResult?
+  malariaTest MalariaTest?
+  widalTest   WidalTest?
+
+  @@index([customerId, recordedAt])
+}
+
+model CBCResult {
+  id             String       @id @default(cuid())
+  healthRecordId String       @unique
+  healthRecord   HealthRecord @relation(fields: [healthRecordId], references: [id])
+  hemoglobinEnc  String
+  wbcEnc         String
+  plateletsEnc   String
+  createdAt      DateTime     @default(now())
+}
+
+model MalariaTest {
+  id                 String        @id @default(cuid())
+  healthRecordId     String        @unique
+  healthRecord       HealthRecord  @relation(fields: [healthRecordId], references: [id])
+  result             MalariaResult
+  parasiteDensityEnc String?
+  createdAt          DateTime      @default(now())
+}
+
+model WidalTest {
+  id             String       @id @default(cuid())
+  healthRecordId String       @unique
+  healthRecord   HealthRecord @relation(fields: [healthRecordId], references: [id])
+  typhiO         WidalTitre?
+  typhiH         WidalTitre?
+  paratyphiAH    WidalTitre?
+  paratyphiBH    WidalTitre?
+  createdAt      DateTime     @default(now())
+}
